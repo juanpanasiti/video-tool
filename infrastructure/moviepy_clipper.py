@@ -11,7 +11,10 @@ from proglog import ProgressBarLogger
 from application.ports import IClipper
 from domain.exceptions import ClipProcessingError
 from domain.models import ClipInterval, ClipResult, Quality, VideoFile
-from infrastructure.filename_utils import escape_ffmpeg_filter_path, sanitize_filename
+from infrastructure.filename_utils import (
+    build_output_stem,
+    escape_ffmpeg_filter_path,
+)
 
 logger = logging.getLogger("video_tool.moviepy_clipper")
 
@@ -47,10 +50,27 @@ class MoviePyClipper(IClipper):
 
         *on_progress* is called with ``(current, total)`` as frames are encoded.
         Output filename: ``<video.name> - <interval.title><video.extension>``
+        when ``interval.title`` is set, or ``<video.name><video.extension>``
+        when omitted.
         """
-        safe_title = sanitize_filename(interval.title)
-        output_name = f"{video.name} - {safe_title}{video.extension}"
+        stem = build_output_stem(video.name, interval.title)
+        output_name = f"{stem}{video.extension}"
         output_path = target / output_name
+        label = interval.title or video.name
+
+        if not interval.audio_only and not interval.as_gif and output_path.resolve() == video.path.resolve():
+            return ClipResult(
+                title=interval.title,
+                output_path=output_path,
+                success=False,
+                error=str(
+                    ClipProcessingError(
+                        label,
+                        "Output path matches source video path; specify a title, "
+                        "subfolder, or different target folder.",
+                    )
+                ),
+            )
 
         frame_logger = _FrameLogger(on_progress) if on_progress is not None else None
 
@@ -244,12 +264,12 @@ class MoviePyClipper(IClipper):
                                 tmp_srt_path.unlink(missing_ok=True)
 
         except Exception as exc:
-            logger.exception("Failed to cut clip '%s' from %s", interval.title, video.path)
+            logger.exception("Failed to cut clip '%s' from %s", label, video.path)
             return ClipResult(
                 title=interval.title,
                 output_path=output_path,
                 success=False,
-                error=str(ClipProcessingError(interval.title, str(exc))),
+                error=str(ClipProcessingError(label, str(exc))),
             )
 
         return ClipResult(

@@ -13,6 +13,20 @@ def sanitize_filename(name: str) -> str:
     return _ILLEGAL_CHARS.sub("_", name).strip()
 
 
+def build_output_stem(video_name: str, title: str | None) -> str:
+    """Return the output filename stem (without extension).
+
+    When *title* is provided and non-empty after sanitization, returns
+    ``<video_name> - <sanitized_title>``. Otherwise returns *video_name* unchanged.
+    """
+    if title is None:
+        return video_name
+    safe_title = sanitize_filename(title)
+    if not safe_title:
+        return video_name
+    return f"{video_name} - {safe_title}"
+
+
 def escape_ffmpeg_filter_path(path: str) -> str:
     """Escape a filesystem path for use as an ffmpeg filtergraph argument (e.g. ``subtitles=``).
 

@@ -81,9 +81,9 @@ def _on_status_changed(job: ClipJob) -> None:
     history_panel.refresh()
 
     if job.status == JobStatus.DONE:
-        get_state().notifier.notify("Clip listo", f"'{job.interval.title}' terminó correctamente.")
+        get_state().notifier.notify("Clip listo", f"'{job.display_title}' terminó correctamente.")
     elif job.status == JobStatus.ERROR:
-        get_state().notifier.notify("Error al procesar clip", f"'{job.interval.title}' falló.")
+        get_state().notifier.notify("Error al procesar clip", f"'{job.display_title}' falló.")
 
 
 def _on_progress(job: ClipJob) -> None:
@@ -250,7 +250,9 @@ def form_panel() -> None:
         error_label.text = f"⚠ {message}"
         error_label.set_visibility(True)
 
-    title_input = ui.input(label="Título", placeholder="Nombre del clip").classes("w-full")
+    title_input = ui.input(
+        label="Título", placeholder="Nombre del clip (opcional — conserva el nombre original)"
+    ).classes("w-full")
     start_input = ui.input(
         label="Inicio", placeholder="0 / 1:30 / 1.30 / 1:01:30 (vacío = inicio)"
     ).classes("w-full")
@@ -358,10 +360,7 @@ def form_panel() -> None:
     def _accept() -> None:
         error_label.set_visibility(False)
 
-        title = (title_input.value or "").strip()
-        if not title:
-            _show_error("El título es obligatorio.")
-            return
+        title = (title_input.value or "").strip() or None
 
         start = (start_input.value or "").strip() or "0"
         end = (end_input.value or "").strip() or None
@@ -400,7 +399,8 @@ def form_panel() -> None:
         ui.label(f"Recortes por encolar ({len(staged)})").classes("font-bold mt-2")
         for i, staged_interval in enumerate(staged):
             with ui.row().classes("w-full items-center gap-2 px-2 py-1 border-b"):
-                label = f"{staged_interval.title}  [{staged_interval.start} → {staged_interval.end or 'fin'}]"
+                staged_label = staged_interval.title or video.name
+                label = f"{staged_label}  [{staged_interval.start} → {staged_interval.end or 'fin'}]"
                 ui.label(label).classes("flex-grow")
                 ui.button(
                     icon="close", on_click=lambda i=i: _unstage(video, i)
@@ -443,7 +443,7 @@ def queue_panel() -> None:
         with ui.row().classes("w-full items-center gap-2 px-2 py-1 border-b"):
             ui.label("▶" if job.status == JobStatus.PROCESSING else "⏳").classes("w-6")
             with ui.column().classes("flex-grow gap-0"):
-                ui.label(f"{job.interval.title}  —  {job.video.display_name}").classes(
+                ui.label(f"{job.display_title}  —  {job.video.display_name}").classes(
                     "font-bold"
                 )
                 bar = ui.linear_progress(value=job.progress, show_value=False).classes("w-full")
@@ -500,7 +500,7 @@ def history_panel() -> None:
                     on_change=lambda e, j=job: _toggle_merge_selection(j.id, bool(e.value)),
                 )
             with ui.column().classes("flex-grow gap-0"):
-                ui.label(f"{job.interval.title}  —  {job.video.display_name}").classes(
+                ui.label(f"{job.display_title}  —  {job.video.display_name}").classes(
                     "font-bold"
                 )
                 if result is not None and result.success:
@@ -532,7 +532,7 @@ def _retry(job: ClipJob) -> None:
     state = get_state()
     if state.retry(job.id) is not None:
         get_worker().notify()
-        ui.notify(f"'{job.interval.title}' reencolado", type="positive")
+        ui.notify(f"'{job.display_title}' reencolado", type="positive")
         _refresh_all()
 
 

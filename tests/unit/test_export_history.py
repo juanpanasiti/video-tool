@@ -69,3 +69,15 @@ def test_format_history_json_round_trips(tmp_path: Path) -> None:
             "error": None,
         }
     ]
+
+
+def test_format_history_uses_video_name_when_title_omitted(tmp_path: Path) -> None:
+    video = _make_video(tmp_path / "my_clip.mp4")
+    job = ClipJob(id="u1", video=video, interval=ClipInterval(), status=JobStatus.DONE)
+    job.result = ClipResult(title=None, output_path=tmp_path / "my_clip.mp4", success=True)
+
+    rows = list(csv.reader(io.StringIO(format_history_csv([job]))))
+    data = json.loads(format_history_json([job]))
+
+    assert rows[1][0] == "my_clip"
+    assert data[0]["title"] == "my_clip"

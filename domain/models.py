@@ -115,7 +115,7 @@ class ClipInterval(BaseModel):
 
     start: str = "00:00:00"  # defaults to beginning of video
     end: str | None = None   # None means end of video
-    title: str               # user-provided name for the clip
+    title: str | None = None  # optional user-provided name; None keeps original filename
     audio_only: bool = False  # True → extract audio as MP3 instead of video
     quality: Quality = Quality.MEDIUM  # encoding quality preset
     subfolder: str | None = None  # optional single-level project subfolder under TARGET
@@ -124,6 +124,14 @@ class ClipInterval(BaseModel):
     watermark_text: str | None = None  # optional text burned into the bottom-right corner
     burn_subtitles: bool = False  # True → burn in a sidecar <video_stem>.srt, if present
     as_gif: bool = False  # True → export as an animated GIF instead of a video/audio file
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def validate_title(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        stripped = v.strip()
+        return stripped or None
 
     @field_validator("subfolder", mode="before")
     @classmethod
@@ -183,7 +191,7 @@ class ClipInterval(BaseModel):
 class ClipResult(BaseModel):
     """Represents the outcome of a single clip operation."""
 
-    title: str
+    title: str | None = None
     output_path: Path
     success: bool
     error: str | None = None
@@ -192,7 +200,7 @@ class ClipResult(BaseModel):
 class AudioResult(BaseModel):
     """Represents the outcome of an audio extraction operation."""
 
-    title: str
+    title: str | None = None
     output_path: Path
     success: bool
     error: str | None = None
@@ -221,6 +229,11 @@ class ClipJob(BaseModel):
     status: JobStatus = JobStatus.PENDING
     progress: float = 0.0  # 0..1, only meaningful while PROCESSING
     result: ClipResult | AudioResult | None = None
+
+    @property
+    def display_title(self) -> str:
+        """Human-readable label for UI, logs, and notifications."""
+        return self.interval.title or self.video.name
 
 
 class ClipPreset(BaseModel):

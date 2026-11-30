@@ -18,6 +18,7 @@ from domain.exceptions import (
 from domain.models import (
     AppConfig,
     ClipInterval,
+    ClipJob,
     JobStatus,
     Quality,
     VideoFile,
@@ -158,3 +159,18 @@ def test_quality_values() -> None:
     assert Quality.HIGH == "high"
     assert Quality.MEDIUM == "medium"
     assert Quality.LOW == "low"
+
+
+def test_clip_interval_title_is_optional_and_normalized() -> None:
+    assert ClipInterval().title is None
+    assert ClipInterval(title="   ").title is None
+    assert ClipInterval(title="  intro  ").title == "intro"
+
+
+def test_clip_job_display_title_falls_back_to_video_name() -> None:
+    video = VideoFile(name="my_video", extension=".mp4", path=Path("/tmp/my_video.mp4"))
+    untitled = ClipJob(id="1", video=video, interval=ClipInterval())
+    titled = ClipJob(id="2", video=video, interval=ClipInterval(title="highlight"))
+
+    assert untitled.display_title == "my_video"
+    assert titled.display_title == "highlight"

@@ -214,3 +214,33 @@ def test_cut_original_quality_produces_valid_video(sample_video: Path, tmp_path:
     assert result.output_path.exists()
     assert result.output_path.stat().st_size > 0
     assert progress_called
+
+
+def test_cut_without_title_keeps_original_filename(sample_video: Path, tmp_path: Path) -> None:
+    video = VideoRepository().list_videos(sample_video.parent)[0]
+    target = tmp_path / "out"
+    target.mkdir()
+
+    result = MoviePyClipper().cut(
+        video=video,
+        interval=ClipInterval(start="00:00:00", end="1"),
+        target=target,
+    )
+
+    assert result.success, result.error
+    assert result.output_path.name == "sample.mp4"
+    assert result.output_path.exists()
+
+
+def test_cut_without_title_rejects_same_source_and_target(sample_video: Path) -> None:
+    video = VideoRepository().list_videos(sample_video.parent)[0]
+
+    result = MoviePyClipper().cut(
+        video=video,
+        interval=ClipInterval(start="00:00:00", end="1"),
+        target=sample_video.parent,
+    )
+
+    assert not result.success
+    assert result.error is not None
+    assert "matches source video path" in result.error

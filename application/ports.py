@@ -47,7 +47,9 @@ class IClipper(ABC):
         """Cut *video* according to *interval* and write the result to *target*.
 
         *on_progress* is called with ``(current, total)`` as frames are encoded.
-        The output filename is: ``<video.name> - <interval.title><video.extension>``
+        Output filename: ``<video.name> - <interval.title><video.extension>``
+        when ``interval.title`` is set, or ``<video.name><video.extension>``
+        when omitted.
         """
 
 
@@ -63,7 +65,8 @@ class IAudioExtractor(ABC):
     ) -> AudioResult:
         """Extract audio from *video* within *interval* and write an MP3 to *target*.
 
-        Output filename: ``<video.name> - <interval.title>.mp3``
+        Output filename: ``<video.name> - <interval.title>.mp3`` when
+        ``interval.title`` is set, or ``<video.name>.mp3`` when omitted.
         """
 
 

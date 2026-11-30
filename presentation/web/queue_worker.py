@@ -77,7 +77,7 @@ class QueueWorker:
 
     async def _process(self, job: ClipJob) -> None:
         job.status = JobStatus.PROCESSING
-        logger.info("Job %s started: %s", job.id, job.interval.title)
+        logger.info("Job %s started: %s", job.id, job.display_title)
         self._emit_status(job)
 
         loop = asyncio.get_running_loop()

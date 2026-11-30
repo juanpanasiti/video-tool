@@ -8,7 +8,7 @@ from pathlib import Path
 from application.ports import IAudioExtractor
 from domain.exceptions import ClipProcessingError
 from domain.models import AudioResult, ClipInterval, Quality, VideoFile
-from infrastructure.filename_utils import sanitize_filename
+from infrastructure.filename_utils import build_output_stem
 
 logger = logging.getLogger("video_tool.moviepy_audio_extractor")
 
@@ -24,11 +24,13 @@ class MoviePyAudioExtractor(IAudioExtractor):
     ) -> AudioResult:
         """Extract audio from *video* within *interval* and write an MP3 to *target*.
 
-        Output filename: ``<video.name> - <interval.title>.mp3``
+        Output filename: ``<video.name> - <interval.title>.mp3`` when
+        ``interval.title`` is set, or ``<video.name>.mp3`` when omitted.
         """
-        safe_title = sanitize_filename(interval.title)
-        output_name = f"{video.name} - {safe_title}.mp3"
+        stem = build_output_stem(video.name, interval.title)
+        output_name = f"{stem}.mp3"
         output_path = target / output_name
+        label = interval.title or video.name
 
         try:
             from moviepy import VideoFileClip
@@ -60,12 +62,12 @@ class MoviePyAudioExtractor(IAudioExtractor):
                 )
 
         except Exception as exc:
-            logger.exception("Failed to extract audio for '%s' from %s", interval.title, video.path)
+            logger.exception("Failed to extract audio for '%s' from %s", label, video.path)
             return AudioResult(
                 title=interval.title,
                 output_path=output_path,
                 success=False,
-                error=str(ClipProcessingError(interval.title, str(exc))),
+                error=str(ClipProcessingError(label, str(exc))),
             )
 
         return AudioResult(

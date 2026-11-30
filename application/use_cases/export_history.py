@@ -22,7 +22,7 @@ def format_history_csv(jobs: list[ClipJob]) -> str:
         result = job.result
         output_path = str(result.output_path) if result is not None else ""
         error = result.error if result is not None and result.error else ""
-        writer.writerow([job.interval.title, job.video.display_name, job.status.value, output_path, error])
+        writer.writerow([job.display_title, job.video.display_name, job.status.value, output_path, error])
     return buffer.getvalue()
 
 
@@ -33,7 +33,7 @@ def format_history_json(jobs: list[ClipJob]) -> str:
         result = job.result
         entries.append(
             {
-                "title": job.interval.title,
+                "title": job.display_title,
                 "video": job.video.display_name,
                 "status": job.status.value,
                 "output_path": str(result.output_path) if result is not None else None,

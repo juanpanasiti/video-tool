@@ -33,3 +33,16 @@ def test_extract_respects_quality_preset(sample_video: Path, tmp_path: Path) -> 
 
     assert result.success, result.error
     assert result.output_path.exists()
+
+
+def test_extract_without_title_keeps_original_filename(sample_video: Path, tmp_path: Path) -> None:
+    video = VideoRepository().list_videos(sample_video.parent)[0]
+    interval = ClipInterval(start="00:00:00", end="00:00:01")
+    target = tmp_path / "out"
+    target.mkdir()
+
+    result = MoviePyAudioExtractor().extract(video=video, interval=interval, target=target)
+
+    assert result.success, result.error
+    assert result.output_path.name == "sample.mp3"
+    assert result.output_path.exists()

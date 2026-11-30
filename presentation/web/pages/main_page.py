@@ -34,6 +34,7 @@ from domain.models import (
     VideoFile,
 )
 from presentation.web.app import get_state, get_worker
+from presentation.web.queue_worker import format_eta
 
 logger = logging.getLogger("video_tool.main_page")
 
@@ -45,9 +46,10 @@ _QUALITY_LABELS: dict[Quality, str] = {
 }
 _QUALITY_BY_LABEL = {label: quality for quality, label in _QUALITY_LABELS.items()}
 
-# job.id -> its progress bar widget, refreshed by queue_panel(); updated directly (no
-# panel rebuild) on every frame-level tick, since those fire many times per second.
+# job.id -> its progress bar and ETA label widgets, refreshed by queue_panel();
+# updated directly (no panel rebuild) on every frame-level tick.
 _progress_bars: dict[str, ui.linear_progress] = {}
+_eta_labels: dict[str, ui.label] = {}
 
 # job.id of finished, successful jobs checked for "Unir seleccionados" (merge).
 _merge_selection: set[str] = set()
@@ -91,11 +93,24 @@ def _on_status_changed(job: ClipJob) -> None:
         get_state().notifier.notify("Error al procesar clip", f"'{job.display_title}' falló.")
 
 
+def _format_job_progress(job: ClipJob) -> str:
+    if job.eta_seconds is not None:
+        return f"{int(job.progress * 100)}% · {format_eta(job.eta_seconds)}"
+    if job.interval.quality == Quality.ORIGINAL and not job.interval.audio_only and not job.interval.as_gif:
+        return "Copiando…"
+    if job.progress > 0:
+        return f"{int(job.progress * 100)}%"
+    return "Procesando…"
+
+
 def _on_progress(job: ClipJob) -> None:
-    """Update a single progress bar's value (cheap; fires many times per second)."""
+    """Update a single progress bar's value and ETA label (cheap; fires many times per second)."""
     bar = _progress_bars.get(job.id)
     if bar is not None:
         bar.set_value(job.progress)
+    eta_label = _eta_labels.get(job.id)
+    if eta_label is not None:
+        eta_label.text = _format_job_progress(job)
 
 
 def _open_path(path: Path) -> None:
@@ -432,6 +447,7 @@ def queue_panel() -> None:
     state = get_state()
     worker = get_worker()
     _progress_bars.clear()
+    _eta_labels.clear()
 
     with ui.row().classes("w-full items-center justify-between"):
         ui.label("⏸ Pausada" if worker.paused else "▶ Activa").classes(
@@ -455,6 +471,11 @@ def queue_panel() -> None:
                 )
                 bar = ui.linear_progress(value=job.progress, show_value=False).classes("w-full")
                 _progress_bars[job.id] = bar
+                if job.status == JobStatus.PROCESSING:
+                    eta_label = ui.label(_format_job_progress(job)).classes(
+                        "text-xs text-gray-400 font-mono"
+                    )
+                    _eta_labels[job.id] = eta_label
             if job.status == JobStatus.PENDING:
                 ui.button(icon="arrow_upward", on_click=lambda j=job: _move(j, "up")).props(
                     "flat round dense"

@@ -231,6 +231,7 @@ class ClipJob(BaseModel):
     interval: ClipInterval
     status: JobStatus = JobStatus.PENDING
     progress: float = 0.0  # 0..1, only meaningful while PROCESSING
+    eta_seconds: float | None = None  # estimated remaining seconds while PROCESSING
     result: ClipResult | AudioResult | None = None
 
     @property

@@ -19,7 +19,7 @@ from application.ports import (
     IVideoRepository,
 )
 from domain.models import AppConfig, ClipInterval, ClipJob, ClipResult, JobStatus, VideoFile
-from presentation.web.queue_worker import QueueWorker
+from presentation.web.queue_worker import QueueWorker, estimate_eta_seconds, format_eta
 from presentation.web.state import AppState
 
 
@@ -245,4 +245,38 @@ async def test_cancel_job_removes_pending_job(mocker: MockerFixture, tmp_path: P
 
     assert worker.cancel_job(job.id) is True
     assert state.jobs == []
+
+
+def test_estimate_eta_seconds_handles_boundaries_and_valid_progress() -> None:
+    assert estimate_eta_seconds(0.0, 5.0) is None
+    assert estimate_eta_seconds(0.005, 5.0) is None
+    assert estimate_eta_seconds(0.5, 0.5) is None
+    assert estimate_eta_seconds(1.0, 10.0) is None
+
+    eta = estimate_eta_seconds(0.25, 10.0)
+    assert eta is not None
+    assert abs(eta - 30.0) < 1e-6
+
+
+def test_format_eta_formats_minutes_and_hours() -> None:
+    assert format_eta(None) == ""
+    assert format_eta(65.2) == "~01:05 restante"
+    assert format_eta(3665.0) == "~1:01:05 restante"
+
+
+def test_update_progress_populates_job_eta_when_elapsed(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    state = _make_state(mocker, tmp_path)
+    video = _make_video(tmp_path / "a.mp4")
+    job = state.enqueue(video, ClipInterval(title="clip"))
+    worker = QueueWorker(state, mocker.Mock())
+    worker._started_at[job.id] = 100.0
+    mocker.patch("presentation.web.queue_worker.time.monotonic", return_value=110.0)
+
+    worker._update_progress(job, 25.0, 100.0)
+
+    assert job.progress == 0.25
+    assert job.eta_seconds is not None
+    assert abs(job.eta_seconds - 30.0) < 1e-6
 

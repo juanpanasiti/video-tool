@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 from nicegui import run
@@ -18,6 +19,25 @@ from domain.models import ClipJob, JobStatus
 from presentation.web.state import AppState
 
 logger = logging.getLogger("video_tool.queue_worker")
+
+
+def estimate_eta_seconds(progress: float, elapsed_seconds: float) -> float | None:
+    """Return estimated remaining seconds, or None if progress/elapsed are too small."""
+    if progress < 0.01 or progress >= 1.0 or elapsed_seconds < 1.0:
+        return None
+    return max(0.0, elapsed_seconds * (1.0 - progress) / progress)
+
+
+def format_eta(seconds: float | None) -> str:
+    """Format an ETA in seconds as ``~MM:SS restante`` or ``~H:MM:SS restante``."""
+    if seconds is None:
+        return ""
+    total = max(0, int(round(seconds)))
+    hrs, rem = divmod(total, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs > 0:
+        return f"~{hrs}:{mins:02d}:{secs:02d} restante"
+    return f"~{mins:02d}:{secs:02d} restante"
 
 
 class QueueWorker:
@@ -30,6 +50,7 @@ class QueueWorker:
         self._on_status_changed: Callable[[ClipJob], None] | None = None
         self._on_progress: Callable[[ClipJob], None] | None = None
         self._cancel_events: dict[str, threading.Event] = {}
+        self._started_at: dict[str, float] = {}
         self.paused = False
 
     def cancel_job(self, job_id: str) -> bool:
@@ -95,6 +116,7 @@ class QueueWorker:
         loop = asyncio.get_running_loop()
         cancel_event = threading.Event()
         self._cancel_events[job.id] = cancel_event
+        self._started_at[job.id] = time.monotonic()
 
         def on_progress(current: float, total: float) -> None:
             loop.call_soon_threadsafe(self._update_progress, job, current, total)
@@ -109,6 +131,8 @@ class QueueWorker:
             )
         finally:
             self._cancel_events.pop(job.id, None)
+            self._started_at.pop(job.id, None)
+            job.eta_seconds = None
         assert result is not None  # io_bound only returns None if the callback itself does
         job.result = result
         job.progress = 1.0 if result.success else job.progress
@@ -125,6 +149,9 @@ class QueueWorker:
 
     def _update_progress(self, job: ClipJob, current: float, total: float) -> None:
         job.progress = current / total if total else 0.0
+        started_at = self._started_at.get(job.id)
+        if started_at is not None:
+            job.eta_seconds = estimate_eta_seconds(job.progress, time.monotonic() - started_at)
         if self._on_progress is not None:
             self._on_progress(job)
 

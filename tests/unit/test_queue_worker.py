@@ -96,6 +96,7 @@ async def test_failed_result_marks_job_error(mocker: MockerFixture, tmp_path: Pa
 
 async def test_processes_jobs_in_fifo_order(mocker: MockerFixture, tmp_path: Path) -> None:
     state = _make_state(mocker, tmp_path)
+    state.preferences.max_concurrent_jobs = 1
     video = _make_video(tmp_path / "a.mp4")
     job1 = state.enqueue(video, ClipInterval(title="clip1"))
     job2 = state.enqueue(video, ClipInterval(title="clip2"))
@@ -279,4 +280,84 @@ def test_update_progress_populates_job_eta_when_elapsed(
     assert job.progress == 0.25
     assert job.eta_seconds is not None
     assert abs(job.eta_seconds - 30.0) < 1e-6
+
+
+async def test_processes_up_to_max_concurrent_jobs_in_parallel(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    import threading
+
+    state = _make_state(mocker, tmp_path)
+    state.preferences.max_concurrent_jobs = 2
+    v1 = _make_video(tmp_path / "a.mp4")
+    v2 = _make_video(tmp_path / "b.mp4")
+    v3 = _make_video(tmp_path / "c.mp4")
+    j1 = state.enqueue(v1, ClipInterval(title="c1"))
+    j2 = state.enqueue(v2, ClipInterval(title="c2"))
+    j3 = state.enqueue(v3, ClipInterval(title="c3"))
+
+    lock = threading.Lock()
+    active = 0
+    peak_active = 0
+    both_running = threading.Event()
+
+    def parallel_execute(job: ClipJob, target: Path, on_progress=None, cancel_event=None) -> ClipResult:
+        nonlocal active, peak_active
+        with lock:
+            active += 1
+            peak_active = max(peak_active, active)
+            if active == 2:
+                both_running.set()
+        if job.id in (j1.id, j2.id):
+            both_running.wait(timeout=2.0)
+        with lock:
+            active -= 1
+        return ClipResult(title=job.interval.title, output_path=target / f"{job.id}.mp4", success=True)
+
+    process_uc = mocker.Mock()
+    process_uc.execute.side_effect = parallel_execute
+    worker = QueueWorker(state, process_uc)
+    worker.notify()
+
+    await _run_until(
+        worker,
+        lambda: all(j.status == JobStatus.DONE for j in (j1, j2, j3)),
+    )
+
+    assert peak_active == 2
+
+
+async def test_parallel_worker_serializes_same_output_path_collision(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    import threading
+
+    state = _make_state(mocker, tmp_path)
+    state.preferences.max_concurrent_jobs = 2
+    video = _make_video(tmp_path / "a.mp4")
+    j1 = state.enqueue(video, ClipInterval(start="0", end="1"))
+    j2 = state.enqueue(video, ClipInterval(start="2", end="3"))
+
+    lock = threading.Lock()
+    active = 0
+    peak_active = 0
+
+    def execute_fn(job: ClipJob, target: Path, on_progress=None, cancel_event=None) -> ClipResult:
+        nonlocal active, peak_active
+        with lock:
+            active += 1
+            peak_active = max(peak_active, active)
+        threading.Event().wait(0.05)
+        with lock:
+            active -= 1
+        return ClipResult(title=job.interval.title, output_path=target / "a.mp4", success=True)
+
+    process_uc = mocker.Mock()
+    process_uc.execute.side_effect = execute_fn
+    worker = QueueWorker(state, process_uc)
+    worker.notify()
+
+    await _run_until(worker, lambda: j1.status == JobStatus.DONE and j2.status == JobStatus.DONE)
+
+    assert peak_active == 1
 

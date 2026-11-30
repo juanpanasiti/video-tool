@@ -175,6 +175,14 @@ async def _open_settings_dialog() -> None:
         quality_radio = ui.radio(
             quality_labels, value=_QUALITY_LABELS[state.preferences.default_quality]
         )
+        concurrency_input = ui.number(
+            label="Procesos en paralelo",
+            value=state.preferences.max_concurrent_jobs,
+            min=1,
+            max=8,
+            step=1,
+            precision=0,
+        ).classes("w-full")
 
         with ui.row().classes("w-full justify-end mt-2"):
             ui.button("Cancelar", on_click=lambda: dialog.submit(False)).props("outline")
@@ -198,7 +206,9 @@ async def _open_settings_dialog() -> None:
     state.preferences.default_quality = _QUALITY_BY_LABEL[quality_radio.value]
     state.preferences.last_source = new_config.source
     state.preferences.last_target = new_config.target
+    state.preferences.max_concurrent_jobs = max(1, min(8, int(concurrency_input.value or 2)))
     state.preferences_store.save(state.preferences)
+    get_worker().notify()
 
     ui.notify("Configuración guardada", type="positive")
     _refresh_all()
@@ -450,7 +460,13 @@ def queue_panel() -> None:
     _eta_labels.clear()
 
     with ui.row().classes("w-full items-center justify-between"):
-        ui.label("⏸ Pausada" if worker.paused else "▶ Activa").classes(
+        max_jobs = state.preferences.max_concurrent_jobs
+        status_text = (
+            "⏸ Pausada"
+            if worker.paused
+            else f"▶ Activa ({worker.active_count}/{max_jobs} en paralelo)"
+        )
+        ui.label(status_text).classes(
             "text-amber-500" if worker.paused else "text-green-500"
         )
         ui.button(

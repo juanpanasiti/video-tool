@@ -1,7 +1,7 @@
-"""Background FIFO worker that drains AppState's clip job queue one job at a time.
+"""Background worker that drains AppState's clip job queue (with configurable concurrency).
 
 Runs as an asyncio task on the NiceGUI event loop so the UI stays responsive
-while clips for different videos are queued and processed strictly in order.
+while clips for different videos are queued and processed in parallel.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def format_eta(seconds: float | None) -> str:
 
 
 class QueueWorker:
-    """Consumes PENDING ClipJobs from AppState.jobs in FIFO order, one at a time."""
+    """Consumes PENDING ClipJobs from AppState.jobs in FIFO order, up to max_concurrent_jobs."""
 
     def __init__(self, state: AppState, process_uc: ProcessClipJob) -> None:
         self._state = state
@@ -51,7 +51,17 @@ class QueueWorker:
         self._on_progress: Callable[[ClipJob], None] | None = None
         self._cancel_events: dict[str, threading.Event] = {}
         self._started_at: dict[str, float] = {}
+        self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self.paused = False
+
+    @property
+    def active_count(self) -> int:
+        """Number of jobs currently being processed concurrently."""
+        return len(self._active_tasks)
+
+    @property
+    def _max_concurrency(self) -> int:
+        return max(1, self._state.preferences.max_concurrent_jobs)
 
     def cancel_job(self, job_id: str) -> bool:
         """Cancel a PENDING job (removing it) or signal a PROCESSING job to abort."""
@@ -94,19 +104,57 @@ class QueueWorker:
         self._wakeup.set()
 
     async def run_forever(self) -> None:
-        """Drain the queue forever, sleeping when there is nothing pending."""
+        """Drain the queue forever, launching up to ``max_concurrent_jobs`` tasks."""
         while True:
-            job = self._next_pending()
-            if job is None:
+            launched = False
+            while len(self._active_tasks) < self._max_concurrency:
+                job = self._next_pending()
+                if job is None:
+                    break
+                job.status = JobStatus.PROCESSING
+                task = asyncio.create_task(self._run_and_cleanup(job))
+                self._active_tasks[job.id] = task
+                launched = True
+
+            if not launched:
                 self._wakeup.clear()
+                if (
+                    not self.paused
+                    and len(self._active_tasks) < self._max_concurrency
+                    and self._next_pending() is not None
+                ):
+                    continue
                 await self._wakeup.wait()
-                continue
+
+    async def _run_and_cleanup(self, job: ClipJob) -> None:
+        try:
             await self._process(job)
+        finally:
+            self._active_tasks.pop(job.id, None)
+            self.notify()
+
+    @staticmethod
+    def _output_key(job: ClipJob) -> tuple[str, str, str, bool, bool, str]:
+        """Collision key representing the target output file for *job*."""
+        return (
+            job.interval.subfolder or "",
+            job.video.name,
+            job.interval.title or "",
+            job.interval.audio_only,
+            job.interval.as_gif,
+            job.video.extension,
+        )
 
     def _next_pending(self) -> ClipJob | None:
         if self.paused:
             return None
-        return next((j for j in self._state.jobs if j.status == JobStatus.PENDING), None)
+        active_keys = {
+            self._output_key(j) for j in self._state.jobs if j.status == JobStatus.PROCESSING
+        }
+        for job in self._state.jobs:
+            if job.status == JobStatus.PENDING and self._output_key(job) not in active_keys:
+                return job
+        return None
 
     async def _process(self, job: ClipJob) -> None:
         job.status = JobStatus.PROCESSING

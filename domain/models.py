@@ -255,6 +255,7 @@ class UserPreferences(BaseModel):
     default_quality: Quality = Quality.MEDIUM
     last_source: Path | None = None
     last_target: Path | None = None
+    max_concurrent_jobs: int = Field(default=2, ge=1, le=8)
     presets: dict[str, ClipPreset] = Field(default_factory=dict)
 
 

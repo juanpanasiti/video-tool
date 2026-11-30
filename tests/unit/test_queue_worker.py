@@ -51,7 +51,7 @@ async def _run_until(worker: QueueWorker, predicate, timeout: float = 2.0) -> No
     try:
         async with asyncio.timeout(timeout):
             while not predicate():
-                await asyncio.sleep(0)
+                await asyncio.sleep(0.005)
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -360,4 +360,34 @@ async def test_parallel_worker_serializes_same_output_path_collision(
     await _run_until(worker, lambda: j1.status == JobStatus.DONE and j2.status == JobStatus.DONE)
 
     assert peak_active == 1
+
+
+async def test_active_count_and_on_progress_callback_and_unknown_cancel(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    state = _make_state(mocker, tmp_path)
+    video = _make_video(tmp_path / "a.mp4")
+    job = state.enqueue(video, ClipInterval(title="clip"))
+
+    seen_progress: list[float] = []
+
+    def execute_with_progress(
+        job: ClipJob, target: Path, on_progress=None, cancel_event=None
+    ) -> ClipResult:
+        assert worker.active_count == 1
+        assert on_progress is not None
+        on_progress(50.0, 100.0)
+        return ClipResult(title=job.interval.title, output_path=target / "a.mp4", success=True)
+
+    process_uc = mocker.Mock()
+    process_uc.execute.side_effect = execute_with_progress
+    worker = QueueWorker(state, process_uc)
+    worker.on_progress(lambda j: seen_progress.append(j.progress))
+    assert worker.cancel_job("does-not-exist") is False
+    worker.notify()
+
+    await _run_until(worker, lambda: job.status == JobStatus.DONE)
+
+    assert worker.active_count == 0
+    assert seen_progress == [0.5]
 

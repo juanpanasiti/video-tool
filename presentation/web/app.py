@@ -19,6 +19,7 @@ from application.ports import (
     IConcatenator,
     INotifier,
     IPreferencesStore,
+    ISystemMonitor,
     IThumbnailer,
     IVideoMetadata,
     IVideoRepository,
@@ -75,6 +76,7 @@ def run(
     thumbnailer: IThumbnailer,
     video_metadata: IVideoMetadata,
     concatenator: IConcatenator,
+    system_monitor: ISystemMonitor | None = None,
     preferences: UserPreferences | None = None,
     native: bool = True,
 ) -> None:
@@ -90,6 +92,7 @@ def run(
         thumbnailer=thumbnailer,
         video_metadata=video_metadata,
         concatenator=concatenator,
+        system_monitor=system_monitor,
         preferences=preferences if preferences is not None else preferences_store.load(),
     )
     _worker = QueueWorker(_state, ProcessClipJob(clipper=clipper, extractor=audio_extractor))

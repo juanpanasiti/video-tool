@@ -10,7 +10,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from domain.models import AudioResult, ClipInterval, ClipResult, UserPreferences, VideoFile
+from domain.models import (
+    AudioResult,
+    ClipInterval,
+    ClipResult,
+    ResourceUsage,
+    UserPreferences,
+    VideoFile,
+)
 
 
 class IVideoRepository(ABC):
@@ -120,4 +127,12 @@ class IConcatenator(ABC):
 
         Output filename: ``<sanitized title><extension of the first clip>``
         """
+
+
+class ISystemMonitor(ABC):
+    """Port for sampling real-time CPU and RAM usage of the application."""
+
+    @abstractmethod
+    def get_usage(self) -> ResourceUsage:
+        """Return the current CPU (%) and RSS memory (MB) usage."""
 

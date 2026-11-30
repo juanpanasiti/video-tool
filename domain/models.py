@@ -252,3 +252,10 @@ class UserPreferences(BaseModel):
     last_source: Path | None = None
     last_target: Path | None = None
     presets: dict[str, ClipPreset] = Field(default_factory=dict)
+
+
+class ResourceUsage(BaseModel):
+    """Snapshot of CPU and memory consumption for the app and its child processes."""
+
+    cpu_percent: float = Field(ge=0.0)
+    memory_mb: float = Field(ge=0.0)

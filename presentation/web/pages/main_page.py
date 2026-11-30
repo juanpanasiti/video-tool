@@ -599,9 +599,23 @@ def main_page() -> None:
 
     with ui.row().classes("w-full items-center justify-between"):
         ui.label("🎬 Video Tool").classes("text-2xl font-bold")
-        ui.button(icon="settings", on_click=_open_settings_dialog).props(
-            "flat round dense"
-        ).tooltip("Configuración")
+        with ui.row().classes("items-center gap-3"):
+            if state.system_monitor is not None:
+                usage_label = ui.label("CPU: --% · RAM: -- MB").classes(
+                    "text-xs text-gray-400 font-mono"
+                )
+
+                def _update_resource_usage() -> None:
+                    assert state.system_monitor is not None
+                    usage = state.system_monitor.get_usage()
+                    usage_label.text = f"CPU: {usage.cpu_percent:.1f}% · RAM: {usage.memory_mb:.0f} MB"
+
+                _update_resource_usage()
+                ui.timer(2.0, _update_resource_usage)
+
+            ui.button(icon="settings", on_click=_open_settings_dialog).props(
+                "flat round dense"
+            ).tooltip("Configuración")
     ui.label(f"Fuente: {state.config.source}   →   Salida: {state.config.target}").classes(
         "text-gray-500"
     )

@@ -18,6 +18,7 @@ from application.ports import (
     IConcatenator,
     INotifier,
     IPreferencesStore,
+    ISystemMonitor,
     IThumbnailer,
     IVideoMetadata,
     IVideoRepository,
@@ -44,6 +45,7 @@ class AppState:
     thumbnailer: IThumbnailer
     video_metadata: IVideoMetadata
     concatenator: IConcatenator
+    system_monitor: ISystemMonitor | None = None
     preferences: UserPreferences = field(default_factory=UserPreferences)
     selected_video: VideoFile | None = None
     jobs: list[ClipJob] = field(default_factory=list)

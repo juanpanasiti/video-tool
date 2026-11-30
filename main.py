@@ -27,6 +27,7 @@ from infrastructure.moviepy_concatenator import MoviePyConcatenator
 from infrastructure.moviepy_thumbnailer import MoviePyThumbnailer
 from infrastructure.moviepy_video_metadata import MoviePyVideoMetadata
 from infrastructure.plyer_notifier import PlyerNotifier
+from infrastructure.psutil_system_monitor import PsutilSystemMonitor
 from infrastructure.video_repository import VideoRepository
 from presentation.web import app as web_app
 
@@ -134,6 +135,7 @@ def main() -> None:
     thumbnailer = MoviePyThumbnailer()
     video_metadata = MoviePyVideoMetadata()
     concatenator = MoviePyConcatenator()
+    system_monitor = PsutilSystemMonitor()
 
     try:
         web_app.run(
@@ -146,6 +148,7 @@ def main() -> None:
             thumbnailer=thumbnailer,
             video_metadata=video_metadata,
             concatenator=concatenator,
+            system_monitor=system_monitor,
             preferences=preferences,
             native=not args.browser,
         )

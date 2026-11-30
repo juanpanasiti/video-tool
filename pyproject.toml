@@ -11,6 +11,7 @@ dependencies = [
     "pydantic-settings>=2.0.0",
     "nicegui[native]>=3.17.1",
     "plyer>=2.1.0",
+    "psutil>=5.9.0",
     # pywebview>=6.2 has a regression breaking NiceGUI's native-mode drag&drop
     # binding (window.dom.document.events.drop -> TypeError: 'NoneType' is not
     # iterable), which cascades into the Vue bundle failing to load. Pin below

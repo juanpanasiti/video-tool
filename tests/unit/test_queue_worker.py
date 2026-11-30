@@ -390,4 +390,3 @@ async def test_active_count_and_on_progress_callback_and_unknown_cancel(
 
     assert worker.active_count == 0
     assert seen_progress == [0.5]
-

@@ -194,6 +194,7 @@ class ClipResult(BaseModel):
     title: str | None = None
     output_path: Path
     success: bool
+    cancelled: bool = False
     error: str | None = None
 
 
@@ -203,6 +204,7 @@ class AudioResult(BaseModel):
     title: str | None = None
     output_path: Path
     success: bool
+    cancelled: bool = False
     error: str | None = None
 
 
@@ -213,6 +215,7 @@ class JobStatus(StrEnum):
     PROCESSING = "processing"  # currently being cut/extracted
     DONE = "done"              # finished successfully
     ERROR = "error"            # finished with an error
+    CANCELLED = "cancelled"    # cancelled by the user while processing
 
 
 class ClipJob(BaseModel):

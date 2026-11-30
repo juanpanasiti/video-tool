@@ -3,37 +3,22 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from proglog import ProgressBarLogger
-
 from application.ports import IClipper
-from domain.exceptions import ClipProcessingError
+from domain.exceptions import ClipProcessingError, JobCancelledError
 from domain.models import ClipInterval, ClipResult, Quality, VideoFile
 from infrastructure.filename_utils import (
     build_output_stem,
+    cleanup_partial_outputs,
     escape_ffmpeg_filter_path,
 )
+from infrastructure.progress_logger import FrameProgressLogger
 
 logger = logging.getLogger("video_tool.moviepy_clipper")
-
-
-class _FrameLogger(ProgressBarLogger):
-    """Bridges proglog frame-level callbacks to a simple ``(current, total)`` callable."""
-
-    def __init__(self, on_progress: Callable[[float, float], None]) -> None:
-        super().__init__()
-        self._on_progress = on_progress
-        self._totals: dict[str, float] = {}
-
-    def bars_callback(self, bar: str, attr: str, value: float, old_value: float | None = None) -> None:
-        if attr == "total":
-            self._totals[bar] = float(value)
-        elif attr == "index":
-            total = self._totals.get(bar, 0.0)
-            if total > 0:
-                self._on_progress(float(value), total)
 
 
 class MoviePyClipper(IClipper):
@@ -45,6 +30,7 @@ class MoviePyClipper(IClipper):
         interval: ClipInterval,
         target: Path,
         on_progress: Callable[[float, float], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ClipResult:
         """Cut a subclip and write it to *target*.
 
@@ -72,7 +58,11 @@ class MoviePyClipper(IClipper):
                 ),
             )
 
-        frame_logger = _FrameLogger(on_progress) if on_progress is not None else None
+        frame_logger = (
+            FrameProgressLogger(on_progress, cancel_event)
+            if (on_progress is not None or cancel_event is not None)
+            else None
+        )
 
         # Decoder name → encoder name mapping for common codecs
         _CODEC_MAP: dict[str, str] = {
@@ -128,9 +118,24 @@ class MoviePyClipper(IClipper):
                         "-avoid_negative_ts", "make_zero",
                         str(output_path),
                     ])
-                    proc = subprocess.run(cmd, capture_output=True, text=True)
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise JobCancelledError()
+                    proc = subprocess.Popen(
+                        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    )
+                    while proc.poll() is None:
+                        if cancel_event is not None and cancel_event.is_set():
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=2.0)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait()
+                            raise JobCancelledError()
+                        time.sleep(0.1)
+                    _, stderr = proc.communicate()
                     if proc.returncode != 0:
-                        raise RuntimeError(f"FFmpeg stream copy failed: {proc.stderr}")
+                        raise RuntimeError(f"FFmpeg stream copy failed: {stderr}")
                     if on_progress is not None:
                         on_progress(1.0, 1.0)
                     return ClipResult(
@@ -188,7 +193,7 @@ class MoviePyClipper(IClipper):
                         str(output_path),
                         codec="libmp3lame",
                         bitrate=audio_bitrate,
-                        logger=None,
+                        logger=FrameProgressLogger(cancel_event=cancel_event) if cancel_event else None,
                     )
                 else:
                     video_effects = []
@@ -224,7 +229,11 @@ class MoviePyClipper(IClipper):
 
                     if interval.as_gif:
                         output_path = output_path.with_suffix(".gif")
-                        subclip.write_gif(str(output_path), fps=clip.fps, logger=None)
+                        subclip.write_gif(
+                            str(output_path),
+                            fps=clip.fps,
+                            logger=FrameProgressLogger(cancel_event=cancel_event) if cancel_event else None,
+                        )
                     else:
                         tmp_srt_path: Path | None = None
                         if interval.burn_subtitles:
@@ -263,8 +272,19 @@ class MoviePyClipper(IClipper):
                             if tmp_srt_path is not None:
                                 tmp_srt_path.unlink(missing_ok=True)
 
+        except JobCancelledError:
+            logger.info("Cancelled clip '%s' from %s; removing partial files", label, video.path)
+            cleanup_partial_outputs(output_path)
+            return ClipResult(
+                title=interval.title,
+                output_path=output_path,
+                success=False,
+                cancelled=True,
+                error="Cancelled by user.",
+            )
         except Exception as exc:
             logger.exception("Failed to cut clip '%s' from %s", label, video.path)
+            cleanup_partial_outputs(output_path)
             return ClipResult(
                 title=interval.title,
                 output_path=output_path,

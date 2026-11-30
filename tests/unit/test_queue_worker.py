@@ -102,7 +102,7 @@ async def test_processes_jobs_in_fifo_order(mocker: MockerFixture, tmp_path: Pat
 
     processed_order: list[str] = []
 
-    def fake_execute(job: ClipJob, target: Path, on_progress=None) -> ClipResult:
+    def fake_execute(job: ClipJob, target: Path, on_progress=None, cancel_event=None) -> ClipResult:
         processed_order.append(job.id)
         return ClipResult(title=job.interval.title, output_path=target / "out.mp4", success=True)
 
@@ -190,4 +190,59 @@ async def test_resume_lets_paused_worker_process_pending_job(
             await task
 
     assert job.status == JobStatus.DONE
+
+
+async def test_cancel_job_aborts_processing_job_and_marks_cancelled(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    import threading
+
+    state = _make_state(mocker, tmp_path)
+    video = _make_video(tmp_path / "a.mp4")
+    job = state.enqueue(video, ClipInterval(title="clip"))
+
+    started = threading.Event()
+
+    def slow_execute(job: ClipJob, target: Path, on_progress=None, cancel_event=None) -> ClipResult:
+        started.set()
+        assert cancel_event is not None
+        cancel_event.wait(timeout=2.0)
+        return ClipResult(
+            title=job.interval.title,
+            output_path=target / "out.mp4",
+            success=False,
+            cancelled=True,
+            error="Cancelled by user.",
+        )
+
+    process_uc = mocker.Mock()
+    process_uc.execute.side_effect = slow_execute
+    worker = QueueWorker(state, process_uc)
+    worker.notify()
+
+    task = asyncio.create_task(worker.run_forever())
+    try:
+        async with asyncio.timeout(2.0):
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            assert worker.cancel_job(job.id) is True
+            while job.status != JobStatus.CANCELLED:
+                await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    assert job.status == JobStatus.CANCELLED
+    assert not worker.cancel_job(job.id)
+
+
+async def test_cancel_job_removes_pending_job(mocker: MockerFixture, tmp_path: Path) -> None:
+    state = _make_state(mocker, tmp_path)
+    video = _make_video(tmp_path / "a.mp4")
+    job = state.enqueue(video, ClipInterval(title="clip"))
+    worker = QueueWorker(state, mocker.Mock())
+
+    assert worker.cancel_job(job.id) is True
+    assert state.jobs == []
 

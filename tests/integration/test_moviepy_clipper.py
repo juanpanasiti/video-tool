@@ -244,3 +244,50 @@ def test_cut_without_title_rejects_same_source_and_target(sample_video: Path) ->
     assert not result.success
     assert result.error is not None
     assert "matches source video path" in result.error
+
+
+def test_cut_cancelled_mid_flight_deletes_partial_output(sample_video: Path, tmp_path: Path) -> None:
+    import threading
+
+    video = VideoRepository().list_videos(sample_video.parent)[0]
+    target = tmp_path / "out"
+    target.mkdir()
+    cancel_event = threading.Event()
+
+    def on_progress(_cur: float, _tot: float) -> None:
+        cancel_event.set()
+
+    result = MoviePyClipper().cut(
+        video=video,
+        interval=ClipInterval(start="00:00:00", end="1", title="cancelled"),
+        target=target,
+        on_progress=on_progress,
+        cancel_event=cancel_event,
+    )
+
+    assert not result.success
+    assert result.cancelled
+    assert list(target.iterdir()) == []
+
+
+def test_cut_original_quality_cancelled_deletes_partial_output(
+    sample_video: Path, tmp_path: Path
+) -> None:
+    import threading
+
+    video = VideoRepository().list_videos(sample_video.parent)[0]
+    target = tmp_path / "out"
+    target.mkdir()
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    result = MoviePyClipper().cut(
+        video=video,
+        interval=ClipInterval(start="00:00:00", end="1", title="orig-cancel", quality=Quality.ORIGINAL),
+        target=target,
+        cancel_event=cancel_event,
+    )
+
+    assert not result.success
+    assert result.cancelled
+    assert list(target.iterdir()) == []

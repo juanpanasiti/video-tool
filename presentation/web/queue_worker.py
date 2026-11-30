@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Callable
 
 from nicegui import run
@@ -28,7 +29,18 @@ class QueueWorker:
         self._wakeup = asyncio.Event()
         self._on_status_changed: Callable[[ClipJob], None] | None = None
         self._on_progress: Callable[[ClipJob], None] | None = None
+        self._cancel_events: dict[str, threading.Event] = {}
         self.paused = False
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Cancel a PENDING job (removing it) or signal a PROCESSING job to abort."""
+        if self._state.cancel(job_id):
+            return True
+        event = self._cancel_events.get(job_id)
+        if event is not None:
+            event.set()
+            return True
+        return False
 
     def pause(self) -> None:
         """Stop picking up new PENDING jobs. Does not interrupt an in-flight job."""
@@ -81,23 +93,33 @@ class QueueWorker:
         self._emit_status(job)
 
         loop = asyncio.get_running_loop()
+        cancel_event = threading.Event()
+        self._cancel_events[job.id] = cancel_event
 
         def on_progress(current: float, total: float) -> None:
             loop.call_soon_threadsafe(self._update_progress, job, current, total)
 
-        result = await run.io_bound(
-            self._process_uc.execute,
-            job=job,
-            target=self._state.config.target,
-            on_progress=on_progress,
-        )
+        try:
+            result = await run.io_bound(
+                self._process_uc.execute,
+                job=job,
+                target=self._state.config.target,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
+        finally:
+            self._cancel_events.pop(job.id, None)
         assert result is not None  # io_bound only returns None if the callback itself does
         job.result = result
-        job.progress = 1.0
-        job.status = JobStatus.DONE if result.success else JobStatus.ERROR
-        if result.success:
+        job.progress = 1.0 if result.success else job.progress
+        if result.cancelled:
+            job.status = JobStatus.CANCELLED
+            logger.info("Job %s cancelled: %s", job.id, job.display_title)
+        elif result.success:
+            job.status = JobStatus.DONE
             logger.info("Job %s finished: %s", job.id, result.output_path)
         else:
+            job.status = JobStatus.ERROR
             logger.error("Job %s failed: %s", job.id, result.error)
         self._emit_status(job)
 

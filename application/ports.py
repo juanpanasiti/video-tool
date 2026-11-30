@@ -6,6 +6,7 @@ Concrete implementations live in the infrastructure/ package.
 
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -50,10 +51,13 @@ class IClipper(ABC):
         interval: ClipInterval,
         target: Path,
         on_progress: Callable[[float, float], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ClipResult:
         """Cut *video* according to *interval* and write the result to *target*.
 
         *on_progress* is called with ``(current, total)`` as frames are encoded.
+        If *cancel_event* is set while encoding, the operation aborts and
+        cleans up any partial output files.
         Output filename: ``<video.name> - <interval.title><video.extension>``
         when ``interval.title`` is set, or ``<video.name><video.extension>``
         when omitted.
@@ -69,6 +73,7 @@ class IAudioExtractor(ABC):
         video: VideoFile,
         interval: ClipInterval,
         target: Path,
+        cancel_event: threading.Event | None = None,
     ) -> AudioResult:
         """Extract audio from *video* within *interval* and write an MP3 to *target*.
 

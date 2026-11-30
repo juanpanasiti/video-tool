@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from infrastructure.filename_utils import build_output_stem, escape_ffmpeg_filter_path, sanitize_filename
+from pathlib import Path
+
+from infrastructure.filename_utils import (
+    build_output_stem,
+    cleanup_partial_outputs,
+    escape_ffmpeg_filter_path,
+    sanitize_filename,
+)
 
 
 def test_build_output_stem_with_title_appends_sanitized_title() -> None:
@@ -21,3 +28,19 @@ def test_sanitize_filename_replaces_illegal_chars() -> None:
 
 def test_escape_ffmpeg_filter_path_escapes_backslashes_and_colons() -> None:
     assert escape_ffmpeg_filter_path(r"C:\clips\sub.srt") == r"C\:/clips/sub.srt"
+
+
+def test_cleanup_partial_outputs_removes_output_temp_and_srt(tmp_path: Path) -> None:
+    out = tmp_path / "sample - clip.mp4"
+    tmp_audio = tmp_path / "sample - clipTEMP_MPY_wvf_snd.mp3"
+    tmp_srt = tmp_path / "sample - clip.mp4.tmp.srt"
+    unrelated = tmp_path / "other.mp4"
+    for p in (out, tmp_audio, tmp_srt, unrelated):
+        p.write_text("x", encoding="utf-8")
+
+    cleanup_partial_outputs(out)
+
+    assert not out.exists()
+    assert not tmp_audio.exists()
+    assert not tmp_srt.exists()
+    assert unrelated.exists()

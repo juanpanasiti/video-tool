@@ -52,6 +52,9 @@ _progress_bars: dict[str, ui.linear_progress] = {}
 # job.id of finished, successful jobs checked for "Unir seleccionados" (merge).
 _merge_selection: set[str] = set()
 
+# job.id of PROCESSING jobs for which cancellation was requested (UI indicator).
+_cancelling_jobs: set[str] = set()
+
 # (video path, mtime) -> duration in seconds, or None if it couldn't be read.
 # Read via a worker thread, never synchronously.
 _duration_cache: dict[tuple[Path, int], float | None] = {}
@@ -76,6 +79,8 @@ def _refresh_all() -> None:
 
 def _on_status_changed(job: ClipJob) -> None:
     """Rebuild the panels affected by a job being added/started/finished (rare)."""
+    if job.status in (JobStatus.DONE, JobStatus.ERROR, JobStatus.CANCELLED):
+        _cancelling_jobs.discard(job.id)
     video_list_panel.refresh()
     queue_panel.refresh()
     history_panel.refresh()
@@ -130,7 +135,9 @@ async def _rename(current_path: Path) -> Path | None:
 
 
 def _cancel(job: ClipJob) -> None:
-    get_state().cancel(job.id)
+    if job.status == JobStatus.PROCESSING:
+        _cancelling_jobs.add(job.id)
+    get_worker().cancel_job(job.id)
     _refresh_all()
 
 
@@ -456,6 +463,12 @@ def queue_panel() -> None:
                     "flat round dense"
                 )
                 ui.button("✕ Quitar", on_click=lambda j=job: _cancel(j)).props("outline")
+            elif job.status == JobStatus.PROCESSING:
+                is_cancelling = job.id in _cancelling_jobs
+                ui.button(
+                    "Cancelando…" if is_cancelling else "✕ Cancelar",
+                    on_click=lambda j=job: _cancel(j),
+                ).props("outline color=negative").set_enabled(not is_cancelling)
 
 
 def _move(job: ClipJob, direction: Literal["up", "down"]) -> None:
@@ -475,7 +488,9 @@ def _toggle_pause() -> None:
 @ui.refreshable
 def history_panel() -> None:
     state = get_state()
-    finished = [j for j in state.jobs if j.status in (JobStatus.DONE, JobStatus.ERROR)]
+    finished = [
+        j for j in state.jobs if j.status in (JobStatus.DONE, JobStatus.ERROR, JobStatus.CANCELLED)
+    ]
     if not finished:
         ui.label("(sin clips terminados todavía)").classes("text-gray-500")
         return
@@ -507,6 +522,8 @@ def history_panel() -> None:
                     path_label = ui.label(str(result.output_path)).classes(
                         "text-gray-500 italic"
                     )
+                elif job.status == JobStatus.CANCELLED:
+                    ui.label("⊘ Cancelado por el usuario").classes("text-amber-500")
                 else:
                     error_msg = result.error if result is not None else "Error desconocido"
                     ui.label(f"✖ {error_msg}").classes("text-red-500")
@@ -524,7 +541,7 @@ def history_panel() -> None:
                     ui.button(
                         "⬡ Abrir", on_click=lambda j=job: _open_path(j.result.output_path)
                     ).props("outline")
-            elif job.status == JobStatus.ERROR:
+            elif job.status in (JobStatus.ERROR, JobStatus.CANCELLED):
                 ui.button("↻ Reintentar", on_click=lambda j=job: _retry(j)).props("outline")
 
 

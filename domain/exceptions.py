@@ -65,3 +65,10 @@ class ClipProcessingError(VideoToolError):
 
     def __init__(self, title: str, reason: str) -> None:
         super().__init__(f"Failed to process clip '{title}': {reason}")
+
+
+class JobCancelledError(VideoToolError):
+    """Raised when an in-progress clip/audio job is cancelled by the user."""
+
+    def __init__(self) -> None:
+        super().__init__("Job cancelled by user.")

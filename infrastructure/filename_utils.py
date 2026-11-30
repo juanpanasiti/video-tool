@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
+from pathlib import Path
 
 # Characters that are illegal in Windows filenames
 _ILLEGAL_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -35,4 +37,17 @@ def escape_ffmpeg_filter_path(path: str) -> str:
     otherwise ffmpeg misparses the filtergraph.
     """
     return path.replace("\\", "/").replace(":", r"\:")
+
+
+def cleanup_partial_outputs(output_path: Path) -> None:
+    """Delete a partially written output file and any MoviePy/subtitle temp files."""
+    with contextlib.suppress(OSError):
+        output_path.unlink(missing_ok=True)
+    if output_path.parent.exists():
+        for tmp in output_path.parent.glob(f"{output_path.stem}*TEMP_MPY*"):
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+    tmp_srt = output_path.with_name(output_path.name + ".tmp.srt")
+    with contextlib.suppress(OSError):
+        tmp_srt.unlink(missing_ok=True)
 

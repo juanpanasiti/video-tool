@@ -85,9 +85,9 @@ class AppState:
         return False
 
     def retry(self, job_id: str) -> ClipJob | None:
-        """Re-enqueue a failed job's video/interval as a new PENDING job."""
+        """Re-enqueue a failed or cancelled job's video/interval as a new PENDING job."""
         for job in self.jobs:
-            if job.id == job_id and job.status == JobStatus.ERROR:
+            if job.id == job_id and job.status in (JobStatus.ERROR, JobStatus.CANCELLED):
                 return self.enqueue(job.video, job.interval)
         return None
 

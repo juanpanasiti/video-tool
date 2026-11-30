@@ -44,4 +44,4 @@ def format_history_json(jobs: list[ClipJob]) -> str:
 
 
 def _finished(jobs: list[ClipJob]) -> list[ClipJob]:
-    return [j for j in jobs if j.status in (JobStatus.DONE, JobStatus.ERROR)]
+    return [j for j in jobs if j.status in (JobStatus.DONE, JobStatus.ERROR, JobStatus.CANCELLED)]

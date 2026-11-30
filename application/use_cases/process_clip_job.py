@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +22,7 @@ class ProcessClipJob:
         job: ClipJob,
         target: Path,
         on_progress: Callable[[float, float], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ClipResult | AudioResult:
         """Run *job* against *target* and return its result.
 
@@ -40,8 +42,15 @@ class ProcessClipJob:
 
         if job.interval.audio_only:
             return self._extractor.extract(
-                video=job.video, interval=job.interval, target=resolved_target
+                video=job.video,
+                interval=job.interval,
+                target=resolved_target,
+                cancel_event=cancel_event,
             )
         return self._clipper.cut(
-            video=job.video, interval=job.interval, target=resolved_target, on_progress=on_progress
+            video=job.video,
+            interval=job.interval,
+            target=resolved_target,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
         )

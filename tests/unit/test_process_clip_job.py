@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from pytest_mock import MockerFixture
@@ -35,7 +36,7 @@ def test_routes_video_job_to_clipper(mocker: MockerFixture) -> None:
 
     assert result is expected
     clipper.cut.assert_called_once_with(
-        video=job.video, interval=job.interval, target=target, on_progress=None
+        video=job.video, interval=job.interval, target=target, on_progress=None, cancel_event=None
     )
     extractor.extract.assert_not_called()
 
@@ -51,7 +52,9 @@ def test_routes_audio_job_to_extractor(mocker: MockerFixture) -> None:
     result = ProcessClipJob(clipper=clipper, extractor=extractor).execute(job=job, target=target)
 
     assert result is expected
-    extractor.extract.assert_called_once_with(video=job.video, interval=job.interval, target=target)
+    extractor.extract.assert_called_once_with(
+        video=job.video, interval=job.interval, target=target, cancel_event=None
+    )
     clipper.cut.assert_not_called()
 
 
@@ -69,7 +72,11 @@ def test_forwards_progress_callback_for_video_jobs(mocker: MockerFixture) -> Non
     )
 
     clipper.cut.assert_called_once_with(
-        video=job.video, interval=job.interval, target=Path("/out"), on_progress=on_progress
+        video=job.video,
+        interval=job.interval,
+        target=Path("/out"),
+        on_progress=on_progress,
+        cancel_event=None,
     )
 
 
@@ -88,7 +95,11 @@ def test_resolves_and_creates_subfolder_under_target(mocker: MockerFixture, tmp_
     expected_target = tmp_path / "sub"
     assert expected_target.is_dir()
     clipper.cut.assert_called_once_with(
-        video=job.video, interval=job.interval, target=expected_target, on_progress=None
+        video=job.video,
+        interval=job.interval,
+        target=expected_target,
+        on_progress=None,
+        cancel_event=None,
     )
 
 
@@ -105,5 +116,31 @@ def test_no_subfolder_uses_target_as_is_without_creating_it(mocker: MockerFixtur
 
     assert not target.exists()
     clipper.cut.assert_called_once_with(
-        video=job.video, interval=job.interval, target=target, on_progress=None
+        video=job.video, interval=job.interval, target=target, on_progress=None, cancel_event=None
+    )
+
+
+def test_forwards_cancel_event_to_clipper_and_extractor(mocker: MockerFixture) -> None:
+    clipper = mocker.Mock(spec=IClipper)
+    extractor = mocker.Mock(spec=IAudioExtractor)
+    cancel_event = threading.Event()
+    uc = ProcessClipJob(clipper=clipper, extractor=extractor)
+
+    video_job = _make_job(audio_only=False)
+    uc.execute(job=video_job, target=Path("/out"), cancel_event=cancel_event)
+    clipper.cut.assert_called_once_with(
+        video=video_job.video,
+        interval=video_job.interval,
+        target=Path("/out"),
+        on_progress=None,
+        cancel_event=cancel_event,
+    )
+
+    audio_job = _make_job(audio_only=True)
+    uc.execute(job=audio_job, target=Path("/out"), cancel_event=cancel_event)
+    extractor.extract.assert_called_once_with(
+        video=audio_job.video,
+        interval=audio_job.interval,
+        target=Path("/out"),
+        cancel_event=cancel_event,
     )

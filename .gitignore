@@ -18,3 +18,7 @@ wheels/
 
 # Pyenv
 .python-version
+
+# Local planning notes
+FEATURE_PLAN.md
+*_PLAN.md
